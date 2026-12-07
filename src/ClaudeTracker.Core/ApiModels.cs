@@ -103,7 +103,8 @@ internal static class Lenient
 /// <param name="Utilization">Percentage, 0–100+ (may slightly exceed 100 when overages are permitted).</param>
 /// <param name="ResetsAt">ISO 8601 time of the next reset. Null right after a reset, while the server computes the new window.</param>
 /// <param name="LockedReason">Why the window is locked, if the API says so. Logged, never displayed.</param>
-public sealed record UsageWindow(double Utilization, string? ResetsAt, string? LockedReason = null)
+/// <param name="UtilizationPrecise">The same figure with one decimal (<c>utilization_precise</c>, seen 2026-12-07; CT-012). Only the pace reads it.</param>
+public sealed record UsageWindow(double Utilization, string? ResetsAt, string? LockedReason = null, double? UtilizationPrecise = null)
 {
     public DateTimeOffset? ResetsAtDate => IsoDate.Parse(ResetsAt);
 
@@ -111,8 +112,16 @@ public sealed record UsageWindow(double Utilization, string? ResetsAt, string? L
     public double UtilizationFraction => Math.Min(Utilization / 100.0, 1.0);
 
     /// <summary>
+    /// What the pace history records: the one-decimal figure when the payload has one, else
+    /// the whole number (CT-012). A whole number moves a point at a time, which left a slow
+    /// window with no pace, or one inflated by a step. Everything shown keeps <see cref="Utilization"/>.
+    /// </summary>
+    public double PaceUtilization => UtilizationPrecise ?? Utilization;
+
+    /// <summary>
     /// <c>utilization</c> and <c>resets_at</c> are strict (a wrong type drops the window);
-    /// <c>locked_reason</c> is lenient so it can never cost the window its row.
+    /// <c>locked_reason</c> and <c>utilization_precise</c> are lenient so they can never cost
+    /// the window its row.
     /// </summary>
     internal static UsageWindow? TryParse(JsonElement e)
     {
@@ -124,7 +133,7 @@ public sealed record UsageWindow(double Utilization, string? ResetsAt, string? L
             if (resets.ValueKind != JsonValueKind.String) return null;
             resetsAt = resets.GetString();
         }
-        return new UsageWindow(utilization.GetDouble(), resetsAt, Lenient.String(e, "locked_reason"));
+        return new UsageWindow(utilization.GetDouble(), resetsAt, Lenient.String(e, "locked_reason"), Lenient.Number(e, "utilization_precise"));
     }
 }
 
@@ -172,8 +181,10 @@ public sealed record WeeklyScopedShare(double? UsedPercentOfWeekly, double? Allo
 /// <param name="Severity">Server-side urgency ("normal", "warning", "critical"). Logged only.</param>
 /// <param name="IsActive">Semantics unclear — it is not "currently binding". Logged only.</param>
 /// <param name="WeeklyShare">Its entry in <c>weekly_scoped_shares</c>, attached while decoding (CT-011).</param>
+/// <param name="PercentPrecise"><paramref name="Percent"/> with one decimal (<c>percent_precise</c>, seen 2026-12-07; CT-012). Goes with the limit into the model's window, for its pace.</param>
 public sealed record UsageLimit(string Kind, double? Percent = null, string? ResetsAt = null, UsageLimitScope? Scope = null,
-                                string? Severity = null, bool? IsActive = null, WeeklyScopedShare? WeeklyShare = null)
+                                string? Severity = null, bool? IsActive = null, WeeklyScopedShare? WeeklyShare = null,
+                                double? PercentPrecise = null)
 {
     /// <summary>Only <c>kind</c> is load-bearing; any other wrong-typed field degrades to null.</summary>
     internal static UsageLimit? TryParse(JsonElement e)
@@ -186,7 +197,8 @@ public sealed record UsageLimit(string Kind, double? Percent = null, string? Res
             Lenient.String(e, "resets_at"),
             e.TryGetProperty("scope", out var scope) ? UsageLimitScope.TryParse(scope) : null,
             Lenient.String(e, "severity"),
-            Lenient.Bool(e, "is_active"));
+            Lenient.Bool(e, "is_active"),
+            PercentPrecise: Lenient.Number(e, "percent_precise"));
     }
 }
 
@@ -424,7 +436,8 @@ public sealed record UsageResponse(UsageWindow? FiveHour, UsageWindow? SevenDay,
                 if (limit.Kind != "weekly_scoped") continue;
                 if (limit.Scope?.Model?.DisplayName is not { Length: > 0 } label || limit.Percent is not { } percent) continue;
                 if (SevenDaySonnet is not null && label == "Sonnet") continue;
-                var window = new ScopedModelWindow(label, new UsageWindow(percent, limit.ResetsAt), limit.WeeklyShare?.AllowancePercentOfWeekly);
+                var window = new ScopedModelWindow(label, new UsageWindow(percent, limit.ResetsAt, UtilizationPrecise: limit.PercentPrecise),
+                                                   limit.WeeklyShare?.AllowancePercentOfWeekly);
                 if (indexByLabel.TryGetValue(label, out var index))
                 {
                     if (percent > result[index].Window.Utilization) result[index] = window;

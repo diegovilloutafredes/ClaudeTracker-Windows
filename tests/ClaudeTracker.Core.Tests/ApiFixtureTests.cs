@@ -699,6 +699,42 @@ public class ApiFixtureTests
         Assert.Equal("Fable:allow=40,used=4,percent=10 Opus:allow=nil,used=nil,percent=20", UsageSignatures.WeeklySharesSignature(r));
     }
 
+    // MARK: - The one-decimal figures (CT-012)
+
+    [Fact]
+    public void LiveUsage20261207GivesEachWindowItsDecimal()
+    {
+        var r = UsageResponse.Parse(Fixture.Text("live-usage-2026-12-07.json"));
+        var tracked = r.TrackedWindows;
+        Assert.Equal(new[] { "five_hour", "seven_day", "scoped.Fable" }, tracked.Select(w => w.Key));
+        // What is shown stays the whole number; the pace reads the decimal beside it.
+        Assert.Equal(new[] { 22.0, 23.0, 43.0 }, tracked.Select(w => w.Window.Utilization));
+        Assert.Equal(new[] { 21.8, 22.5, 42.5 }, tracked.Select(w => w.Window.PaceUtilization));
+    }
+
+    [Fact]
+    public void AMissingOrWrongTypedDecimalLeavesThePaceOnTheWholeNumber()
+    {
+        var json = """
+        {
+          "five_hour": {"utilization": 22, "utilization_precise": "21.8", "resets_at": "2026-12-07T15:40:00Z"},
+          "seven_day": {"utilization": 23, "resets_at": "2026-12-10T21:00:00Z"},
+          "seven_day_sonnet": {"utilization": 5, "utilization_precise": null, "resets_at": "2026-12-10T21:00:00Z"},
+          "limits": [
+            {"kind": "weekly_scoped", "percent": 43, "percent_precise": {"value": 42.5}, "resets_at": "2026-12-10T21:00:00Z",
+             "scope": {"model": {"id": null, "display_name": "Fable"}}}
+          ]
+        }
+        """;
+        var r = UsageResponse.Parse(json);
+        var tracked = r.TrackedWindows;
+        // A wrong type costs the decimal, never the window or the limit's row.
+        Assert.Equal(new[] { "five_hour", "seven_day", "seven_day_sonnet", "scoped.Fable" }, tracked.Select(w => w.Key));
+        Assert.Equal(new[] { 22.0, 23.0, 5.0, 43.0 }, tracked.Select(w => w.Window.PaceUtilization));
+        Assert.All(tracked, w => Assert.Null(w.Window.UtilizationPrecise));
+        Assert.Single(r.ScopedModelWindows);
+    }
+
     // MARK: - AccountInfo
 
     [Fact]

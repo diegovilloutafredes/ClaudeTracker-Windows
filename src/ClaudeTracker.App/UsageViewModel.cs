@@ -1106,6 +1106,7 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
     /// <summary>
     /// Appends the current readings to each window's rolling 5-minute history. The history is
     /// cleared first when <see cref="PaceMath.ShouldResetPaceHistory"/> says the window reset.
+    /// The reading is the one-decimal figure when the payload has one (CT-012).
     /// </summary>
     private void RecordHistory(Guid id, UsageResponse response)
     {
@@ -1114,13 +1115,14 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
         var cutoff = now.AddMinutes(-5);
         foreach (var tracked in response.TrackedWindows)
         {
+            var reading = tracked.Window.PaceUtilization;
             if (!state.UtilizationHistory.TryGetValue(tracked.Key, out var history)) history = [];
-            if (history.Count > 0 && PaceMath.ShouldResetPaceHistory(history[^1].Value, tracked.Window.Utilization))
+            if (history.Count > 0 && PaceMath.ShouldResetPaceHistory(history[^1].Value, reading))
             {
                 history = [];
                 ClearPaceAlert(state, tracked.Key);
             }
-            history.Add((now, tracked.Window.Utilization));
+            history.Add((now, reading));
             history.RemoveAll(sample => sample.Time < cutoff);
             state.UtilizationHistory[tracked.Key] = history;
         }
