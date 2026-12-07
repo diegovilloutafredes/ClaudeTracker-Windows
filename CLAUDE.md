@@ -402,7 +402,8 @@ section), and `Start-Process -Wait` on a setup waits for the app the setup start
 v0.2.0 (CT-009 and CT-010) is the first published release: the publish script below ran
 whole on the Mac on 2026-10-29, every check passing, and a copy of 0.1.0 installed on a PC
 updated itself to it minutes later. v0.3.0 (CT-011) followed the same day, and that copy
-took it by itself too. The v0.1.0 draft, superseded, was never published.
+took it by itself too. v0.4.0 (CT-012) was published on 2026-12-07, and the installed copy
+took it by itself 21 minutes later. The v0.1.0 draft, superseded, was never published.
 
 ```bash
 # 1. Bump <Version> in Directory.Build.props, commit, tag the same number, push both.
