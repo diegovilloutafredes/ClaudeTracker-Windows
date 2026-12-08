@@ -63,7 +63,8 @@ if ! gh run watch "$run" --exit-status --interval 20 > /dev/null; then
   trap - ERR
   # Running this again cannot help: there is no setup to sign.
   echo "The Release workflow failed: $(gh run view "$run" --json url -q .url)" >&2
-  echo "Fix the cause, delete the tag (git push origin :refs/tags/$tag; git tag -d $tag), and tag again." >&2
+  echo "If no step ran (GitHub found no runner for its job), run it again: gh run rerun $run; then scripts/publish-release.sh $version" >&2
+  echo "Otherwise fix the cause, delete the tag (git push origin :refs/tags/$tag; git tag -d $tag), and tag again." >&2
   exit 1
 fi
 
