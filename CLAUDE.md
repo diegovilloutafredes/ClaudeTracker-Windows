@@ -12,22 +12,9 @@ It is a native port of the macOS menu bar app (repo `ClaudeTracker`), which is t
 reference implementation. It reads the unofficial claude.ai web API from inside a WebView2
 session. Open source, MIT licensed.
 
-**Status:** the platform-neutral library and its tests exist, and so does the app: tray
-icon, popover with usage rows and pace, sign-in window, polling (spec CT-001, done) and a
-Settings window with several accounts (CT-002, done), one row per account (CT-003),
-alerts for resets and pace (CT-004, done), a setup with signed updates and launch at
-sign-in (CT-005, done), the Charts tab (CT-006, done), a pass in Spanish and as a
-screen reader is handed it (CT-007, done), a popover that stands beside the taskbar
-on whichever edge it is (CT-009), the plan's next billing date in its footer (CT-010), a
-model's share of the weekly limit on its row (CT-011), and a pace read from the one-decimal
-figures the usage payload now carries (CT-012) — specs in the workspace's
-`shared/features/`.
-Released since 2026-10-29 (v0.2.0); the repo has been on GitHub since 2026-10-06. The app has been run signed in
-(2026-10-05, through Google with a passkey), from a build folder and installed by its
-setup: sign-in is detected, usage rows appear, the session survives a relaunch, an upgrade
-and an uninstall, and polling recovers by itself after the network drops. What is still
-untried is listed under known debt in the workspace's `shared/TESTING.md`;
-`shared/PARITY_MATRIX.md` is the honest list of what works.
+**Status:** published, with its own releases (below). What works, feature by feature, is
+in the workspace's `shared/PARITY_MATRIX.md`, the honest list. What only a person can check,
+when it was last done, and what is still untried are under known debt in `shared/TESTING.md`.
 
 ## Build & test
 
@@ -398,12 +385,6 @@ In an Inno Setup script no line of `[Code]` may begin with a square bracket (it 
 section), and `Start-Process -Wait` on a setup waits for the app the setup starts too.
 
 ## Releases
-
-v0.2.0 (CT-009 and CT-010) is the first published release: the publish script below ran
-whole on the Mac on 2026-10-29, every check passing, and a copy of 0.1.0 installed on a PC
-updated itself to it minutes later. v0.3.0 (CT-011) followed the same day, and that copy
-took it by itself too. v0.4.0 (CT-012) was published on 2026-12-07, and the installed copy
-took it by itself 21 minutes later. The v0.1.0 draft, superseded, was never published.
 
 ```bash
 # 1. Bump <Version> in Directory.Build.props, commit, tag the same number, push both.
