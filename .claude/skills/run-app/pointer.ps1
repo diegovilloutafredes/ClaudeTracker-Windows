@@ -34,17 +34,13 @@ public static class AppPointer {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
-  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
-  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
-  [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint op);
   public static uint IdleMs() { var i = new LASTINPUTINFO(); i.cbSize = 8; GetLastInputInfo(ref i); return (uint)Environment.TickCount - i.dwTime; }
   // A move the window is told about: placing the pointer alone does not always send one.
   public static void MoveTo(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); mouse_event(1, -1, 0, 0, UIntPtr.Zero); }
   public static void Click(int x, int y) { MoveTo(x, y); System.Threading.Thread.Sleep(120); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
-  // SRCCOPY | CAPTUREBLT: menus and tooltips are layered windows, and a plain copy of the screen leaves them out.
-  public static void Grab(System.Drawing.Graphics g, int x, int y, int w, int h) { var s = GetDC(IntPtr.Zero); var d = g.GetHdc(); BitBlt(d, 0, 0, w, h, s, x, y, 0x00CC0020 | 0x40000000); g.ReleaseHdc(d); ReleaseDC(IntPtr.Zero, s); }
 }
 "@
+. (Join-Path $PSScriptRoot "picture.ps1")
 $idle = [AppPointer]::IdleMs()
 if ($idle -lt $MinIdleSeconds * 1000) { "THE USER IS AT THE PC (last input $idle ms ago): leaving the pointer alone"; exit 3 }
 
@@ -76,11 +72,10 @@ try {
     if ($Action -eq "click") { [AppPointer]::Click($x, $y) } else { [AppPointer]::MoveTo($x, $y) }
     Start-Sleep -Milliseconds $HoldMilliseconds
     "$Action on '$Control' at $x,$y"
-    $shown = @($top)
     foreach ($t in (Tops)) {
         foreach ($e in $t.FindAll($Tree::Subtree, [System.Windows.Automation.Condition]::TrueCondition)) {
             $kind = Kind $e
-            if ($kind -in 'Menu', 'ToolTip') { $shown += $e; "  [$kind] $($e.Current.Name)" }
+            if ($kind -in 'Menu', 'ToolTip') { "  [$kind] $($e.Current.Name)" }
             elseif ($kind -eq 'MenuItem') {
                 $toggle = $null; $mark = "   "
                 if ($e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { $mark = if ($toggle.Current.ToggleState -eq 'On') { "[x]" } else { "[ ]" } }
@@ -90,16 +85,15 @@ try {
         }
     }
     if ($Picture) {
-        $left = ($shown | ForEach-Object { $_.Current.BoundingRectangle.Left } | Measure-Object -Minimum).Minimum
-        $topEdge = ($shown | ForEach-Object { $_.Current.BoundingRectangle.Top } | Measure-Object -Minimum).Minimum
-        $right = ($shown | ForEach-Object { $_.Current.BoundingRectangle.Right } | Measure-Object -Maximum).Maximum
-        $bottom = ($shown | ForEach-Object { $_.Current.BoundingRectangle.Bottom } | Measure-Object -Maximum).Maximum
-        $bmp = New-Object System.Drawing.Bitmap ([int]($right - $left)), ([int]($bottom - $topEdge))
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        [AppPointer]::Grab($g, [int]$left, [int]$topEdge, $bmp.Width, $bmp.Height)
+        # The window draws itself, and so does each menu or tooltip open over it: those are
+        # windows of their own, which UI Automation lists inside their owner. Nothing is
+        # copied from the screen. Windows hands them over from the top one down.
+        $others = @(Tops | ForEach-Object { [IntPtr]$_.Current.NativeWindowHandle })
+        $popups = @([OwnWindow]::Showing($app.Id) | Where-Object { $others -notcontains $_ })
+        [array]::Reverse($popups)
         $file = Join-Path $OutDir "claudetracker-$Picture-pointer.png"
-        $bmp.Save($file); $g.Dispose(); $bmp.Dispose()
-        "  picture: $file"
+        $drawn = Save-WindowsPicture (@([IntPtr]$top.Current.NativeWindowHandle) + $popups) $file
+        if ($drawn) { "  picture: $file ($($popups.Count) menu or tooltip in it)" } else { "  no picture: the window did not draw itself" }
     }
 }
 finally {

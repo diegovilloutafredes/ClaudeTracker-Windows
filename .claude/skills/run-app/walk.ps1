@@ -17,16 +17,11 @@
 # It never presses "Sign out & remove": that question is one press from deleting a session.
 # The switches it flips to show everything (pace lines, pace alerts) are put back as they
 # were. Leaves the app running in -Language.
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing @"
-using System; using System.Runtime.InteropServices;
-public static class WalkScreen {
-  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
-  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
-  [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint op);
-  public static void Grab(System.Drawing.Graphics g, int x, int y, int w, int h) { var s = GetDC(IntPtr.Zero); var d = g.GetHdc(); BitBlt(d, 0, 0, w, h, s, x, y, 0x00CC0020 | 0x40000000); g.ReleaseHdc(d); ReleaseDC(IntPtr.Zero, s); }
-}
-"@
+#
+# Each picture is the window drawing itself (picture.ps1), never a copy of the screen: what
+# stands in front of the app stays out of it.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+. (Join-Path $PSScriptRoot "picture.ps1")
 $AE = [System.Windows.Automation.AutomationElement]; $Tree = [System.Windows.Automation.TreeScope]
 $running = Get-Process ClaudeTracker -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $Exe) { $Exe = if ($running) { $running.Path } else { Join-Path $env:LOCALAPPDATA "Programs\ClaudeTracker\ClaudeTracker.exe" } }
@@ -47,14 +42,8 @@ function Press($Element) { $Element.GetCurrentPattern([System.Windows.Automation
 function Popover { Start-Process $Exe; Start-Sleep -Milliseconds 1200; App-Windows | Where-Object { (By-Id $_ "QuitLink") } | Select-Object -First 1 }
 function Settings { App-Windows | Where-Object { (By-Id $_ "AddAccountButton") } | Select-Object -First 1 }
 function Picture($Element, [string]$Name) {
-    $r = $Element.Current.BoundingRectangle
-    if ($r.Width -lt 2) { return }
-    $bmp = New-Object System.Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    [WalkScreen]::Grab($g, [int]$r.X, [int]$r.Y, $bmp.Width, $bmp.Height)
     $file = Join-Path $OutDir "claudetracker-$Tag-$Name.png"
-    $bmp.Save($file); $g.Dispose(); $bmp.Dispose()
-    "  picture: $file"
+    if (Save-WindowPicture $Element $file) { "  picture: $file" } else { "  no picture of ${Name}: the window did not draw itself" }
 }
 function Toggle-State($Element) { $Element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString() }
 function Set-Switch($Element, [string]$State) {

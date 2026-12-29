@@ -56,7 +56,9 @@ Start-Process $exe
 ## Look at it without capturing the user's screen
 
 `look.ps1` prints every text and button in the app's visible windows, saves a picture of
-each window's own rectangle (never the whole screen), and tails the log:
+each, and tails the log. The picture is the window drawing itself (`picture.ps1`,
+`PrintWindow`): nothing is copied from the screen, so it shows the window even when
+something stands in front of it, and never what that something is.
 
 ```powershell
 Start-Process $exe; Start-Sleep -Milliseconds 900     # show the popover
@@ -65,7 +67,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\run-app\look.
 
 Reading the printed text is usually enough; read the PNG when layout or colour matters
 (one per window: `%TEMP%\claudetracker-<tag>-<window name>.png`). Window names: the popover is `Claude Tracker`, the sign-in
-window `Sign in to Claude` (translated when Windows' display language is Spanish).
+window `Sign in to Claude` (translated when Windows' display language is Spanish). An open
+menu is a window of its own, which its owner does not draw: it gets a picture to itself
+(`claudetracker-<tag>-popup-1.png`).
+
+**Never picture the app by copying the screen at a window's rectangle.** With anything in
+front of the window, that is a picture of whatever is in front: on the user's PC, their own
+windows. In a script of your own, dot-source `picture.ps1` and call `Save-WindowPicture`:
+it gives no picture rather than fall back to the screen. Two
+scripts still copy the screen, because what they picture is not a window of the app:
+`tray.ps1` (the icon's own square of the taskbar) and `wizard.ps1` (the setup's window, at
+its rectangle). Run those only on a screen with nothing of the user's in the way, and look
+at what they saved before keeping it.
 
 Toasts are windows of the app too, named by their title ("Claude Usage Reset",
 "Approaching usage limit"). They last seconds: to catch one, poll for it every half second
@@ -122,8 +135,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $skill\tray.ps1 -Activate   
   hidden icons, and the app's own icon. Its picture is of the icon alone.
 - `walk.ps1` finds controls by the names they have in the code (their automation ids), so
   it works in any language; with `-Language` it restarts the app in that language first.
-  **Look at its pictures**: a text cut off, or a window grown off the screen, shows nowhere
-  else. It never opens the removal question, and puts back the switches it flips.
+  **Look at its pictures**: a text cut off, or one run under its neighbour, shows nowhere
+  else. A picture is what the window draws, whole, wherever it stands: a window grown off
+  the screen or standing under the taskbar looks right in it. Where a window stands is in
+  what `look.ps1` prints (`bottom=`) and in `fit.ps1`. It never opens the removal question,
+  and puts back the switches it flips.
 - Prefer automation ids to names in your own scripts too: `SettingsLink`, `QuitLink`,
   `AddAccountButton`, `ResetTestButton`, `popover-tab-0`, `chart-range-2`, `ChartContent`,
   and every `x:Name` in the XAML.
@@ -159,8 +175,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $pointer -Control "Claude Tr
 **Read what UI Automation says, then look at the picture too.** They can disagree: the
 charts' menu once read "5-Hour, 7-Day, Utilization…" to UI Automation while every label was
 drawn as an empty box (it had taken the symbol font of the button it hangs from).
-`look.ps1` and `pointer.ps1` both picture menus and tooltips, which a plain copy of the
-screen leaves out.
+`pointer.ps1` pictures the window with the menu open over it, each drawing itself and put
+where it stands; `look.ps1` gives the menu a picture of its own. Seen with the charts' menu;
+a tooltip is a window of the same kind, and has not been pictured this way yet.
 
 ## The installed copy, the setup, the uninstaller
 
