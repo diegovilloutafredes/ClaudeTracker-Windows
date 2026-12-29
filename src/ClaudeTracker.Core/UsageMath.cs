@@ -262,6 +262,50 @@ public static class PaceMath
     }
 
     /// <summary>
+    /// A weekly window's length, in hours: its week begins this long before its reset (CT-013).
+    /// On 2026-12-07 <c>seven_day_breakdown.window_started_at</c> was exactly 7 days before
+    /// <c>seven_day.resets_at</c>.
+    /// </summary>
+    public const double WeeklyWindowHours = 168.0;
+
+    /// <summary>
+    /// How far into its week a weekly window first shows a pace, in hours (CT-013): a shorter
+    /// average is too little to project over the rest of the week.
+    /// </summary>
+    public const double WeeklyPaceMinHours = 24.0;
+
+    /// <summary>
+    /// The pace of a weekly window from its week so far (CT-013): the percent it has used over
+    /// the hours since its week began. Its last five minutes, projected over days, read as
+    /// running out long before the reset in any busy spell; the week's own average says whether
+    /// its allowance lasts. Null without a reset ahead, in the week's first day, and at or under
+    /// 0.1 %/hr, as for every pace; <c>ProjectedHours</c> is null at 100.
+    /// </summary>
+    public static (double Rate, double? ProjectedHours)? WeeklyPace(double utilization, DateTimeOffset? resetsAt, DateTimeOffset now)
+    {
+        if (resetsAt is not { } reset || !(reset > now)) return null;
+        var hoursIn = WeeklyWindowHours - (reset - now).TotalHours;
+        if (!(hoursIn >= WeeklyPaceMinHours)) return null;
+        var rate = utilization / hoursIn;
+        if (!(rate > 0.1)) return null;
+        var remaining = 100.0 - utilization;
+        return (rate, remaining > 0 ? remaining / rate : null);
+    }
+
+    /// <summary>
+    /// The pace a row shows (CT-013): a weekly window's from its week so far, on its one-decimal
+    /// figure, and the 5-Hour window's from its last five minutes of readings. The poll interval
+    /// and the pace alerts keep the five-minute pace of every window (<see cref="ComputePace"/>):
+    /// they ask what is happening now.
+    /// </summary>
+    public static (double Rate, double? ProjectedHours)? ShownPace(
+        TrackedWindow tracked, IReadOnlyList<(DateTimeOffset Time, double Value)>? history, DateTimeOffset now)
+    {
+        if (tracked.IsSevenDay) return WeeklyPace(tracked.Window.PaceUtilization, tracked.Window.ResetsAtDate, now);
+        return history is null ? null : ComputePace(history);
+    }
+
+    /// <summary>
     /// True when the rolling pace history must be cleared because the window reset: a drop of
     /// more than 20 points, or utilization falling below 5% from at or above 5% — the latter
     /// catches resets from low utilization that the drop threshold would miss.

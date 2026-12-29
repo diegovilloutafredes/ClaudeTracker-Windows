@@ -254,6 +254,13 @@ scripts/generate-appicon.ps1          ← redraws the icon; not a build step
   stacks toasts from the tray's corner away from the taskbar — upwards from one at the
   bottom, downwards from one at the top — past the popover while that shows, in pixels
   like the popover (`PopoverPlacement.Stack`).
+- **A weekly window shows the pace of its week so far; the poll interval and the pace alerts
+  keep every window's last five minutes** (CT-013). What shows a pace (the row, the tray's
+  tooltip and colour, the charts, the rate saved with a chart point) asks `Pace(key)`,
+  the pure `PaceMath.ShownPace`: a weekly window's use over the hours since its week began
+  (`WeeklyPace`; none in the week's first 24 hours), the 5-Hour window's from its 5-minute
+  history. `ScheduleNextPoll` and `CheckPaceNotifications` ask `RecentPace`: they want to
+  know what is happening now. The 5-minute history is still recorded for every window.
 - **Alerts are for the active account only, and a pace alert warns once per episode.** The
   rule for one window is `PaceMath.AlertStep`; `CheckPaceNotifications` applies it to
   every window and keeps the toast ids so a warning can be taken down when its reason is

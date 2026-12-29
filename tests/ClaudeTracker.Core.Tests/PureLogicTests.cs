@@ -509,6 +509,85 @@ public class PureLogicTests
         Assert.Equal(PaceBand.Safe, PaceMath.Band(projectedHours: 2, hoursToReset: 0));
     }
 
+    // MARK: - Weekly pace (CT-013)
+
+    /// <summary>A whole second, so a reset a whole number of hours away is exactly that many hours.</summary>
+    private static readonly DateTimeOffset WeekNow = T.Utc(2001, 1, 1).AddSeconds(800_000_000);
+
+    private static DateTimeOffset HoursAhead(double hours) => WeekNow.AddSeconds(hours * 3600);
+
+    [Fact]
+    public void WeeklyPaceIsTheWeeksUseOverTheHoursSinceItBegan()
+    {
+        // 96 hours into a week that resets in 72: one vector per band.
+        (double Utilization, double Rate, double Projected, PaceBand Band)[] cases =
+        [
+            (48, 0.5, 104, PaceBand.Safe),
+            (60, 0.625, 64, PaceBand.Close),
+            (70, 0.729166667, 41.142857143, PaceBand.Over),
+        ];
+        foreach (var c in cases)
+        {
+            var pace = PaceMath.WeeklyPace(c.Utilization, HoursAhead(72), WeekNow);
+            Assert.NotNull(pace);
+            Assert.Equal(c.Rate, pace.Value.Rate, 1e-6);
+            Assert.NotNull(pace.Value.ProjectedHours);
+            Assert.Equal(c.Projected, pace.Value.ProjectedHours.Value, 1e-6);
+            Assert.Equal(c.Band, PaceMath.Band(pace.Value.ProjectedHours.Value, hoursToReset: 72));
+        }
+    }
+
+    [Fact]
+    public void WeeklyPaceWaitsForTheWeeksFirstDay()
+    {
+        // A first day's average is too short to project over the rest of the week.
+        Assert.Null(PaceMath.WeeklyPace(12, HoursAhead(145), WeekNow));  // 23 hours in
+        var pace = PaceMath.WeeklyPace(12, HoursAhead(144), WeekNow);    // 24 hours in
+        Assert.NotNull(pace);
+        Assert.Equal(0.5, pace.Value.Rate, 1e-9);
+        Assert.NotNull(pace.Value.ProjectedHours);
+        Assert.Equal(176, pace.Value.ProjectedHours.Value, 1e-9);
+    }
+
+    [Fact]
+    public void WeeklyPaceIsNoneWithoutAResetAheadOrAMeasurableRate()
+    {
+        Assert.Null(PaceMath.WeeklyPace(40, null, WeekNow));
+        Assert.Null(PaceMath.WeeklyPace(40, HoursAhead(-1), WeekNow));  // the reset has passed
+        Assert.Null(PaceMath.WeeklyPace(2, HoursAhead(138), WeekNow));  // 30 hours in: 0.07 %/hr
+    }
+
+    [Fact]
+    public void ShownPaceGivesAWeeklyWindowTheWeeksFigure()
+    {
+        // A burst in the last two minutes must not reach a weekly row: it takes the week's
+        // figure, from the window's one-decimal reading (48.0 beside a shown 49).
+        (DateTimeOffset, double)[] burst = [(WeekNow.AddSeconds(-120), 46), (WeekNow, 48)];
+        var sevenDay = new TrackedWindow("seven_day", Title: "seven_day",
+                                         new UsageWindow(49, T.Iso(HoursAhead(72)), UtilizationPrecise: 48), IsModelScoped: false);
+        var weekly = PaceMath.ShownPace(sevenDay, burst, WeekNow);
+        Assert.NotNull(weekly);
+        Assert.Equal(0.5, weekly.Value.Rate, 1e-9);
+        var fable = Window("scoped.Fable", 24, resetsIn: 72 * 3600, WeekNow, scoped: true);
+        var scoped = PaceMath.ShownPace(fable, burst, WeekNow);
+        Assert.NotNull(scoped);
+        Assert.Equal(0.25, scoped.Value.Rate, 1e-9);
+    }
+
+    [Fact]
+    public void ShownPaceGivesTheFiveHourWindowItsLastFiveMinutes()
+    {
+        var fiveHour = Window("five_hour", 10.5, resetsIn: 3 * 3600, WeekNow);
+        // Half a point in a minute is 30 %/hr.
+        (DateTimeOffset, double)[] rising = [(WeekNow.AddSeconds(-60), 10), (WeekNow, 10.5)];
+        var pace = PaceMath.ShownPace(fiveHour, rising, WeekNow);
+        Assert.NotNull(pace);
+        Assert.Equal(30, pace.Value.Rate, 1e-6);
+        (DateTimeOffset, double)[] flat = [(WeekNow.AddSeconds(-60), 10.5), (WeekNow, 10.5)];
+        Assert.Null(PaceMath.ShownPace(fiveHour, flat, WeekNow));
+        Assert.Null(PaceMath.ShownPace(fiveHour, null, WeekNow));
+    }
+
     // MARK: - Urgency colors
 
     [Fact]

@@ -446,9 +446,25 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
         }
     }
 
-    /// <summary>The current consumption rate and projected time to full for a window of the active account.</summary>
-    public (double Rate, double? ProjectedHours)? Pace(string key) =>
-        ActiveState is { } state && state.UtilizationHistory.TryGetValue(key, out var history) ? PaceMath.ComputePace(history) : null;
+    /// <summary>
+    /// The pace a row shows for a window of the active account (CT-013, the pure
+    /// <see cref="PaceMath.ShownPace"/>): a weekly window's from its week so far, the 5-Hour
+    /// window's from its last five minutes. The popover's rows, the tray icon and the charts
+    /// call this; the poll interval and the pace alerts read <see cref="RecentPace"/>.
+    /// </summary>
+    public (double Rate, double? ProjectedHours)? Pace(string key)
+    {
+        if (ActiveState is not { } state || state.Usage?.TrackedWindows.FirstOrDefault(w => w.Key == key) is not { } tracked) return null;
+        return PaceMath.ShownPace(tracked, state.UtilizationHistory.GetValueOrDefault(key), DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// The pace of a window from its last five minutes of readings: what the poll interval and
+    /// the pace alerts read for every window, weekly ones included (CT-013), because they ask
+    /// what is happening now.
+    /// </summary>
+    private static (double Rate, double? ProjectedHours)? RecentPace(AccountState state, string key) =>
+        state.UtilizationHistory.TryGetValue(key, out var history) ? PaceMath.ComputePace(history) : null;
 
     private AccountState State(Guid id)
     {
@@ -929,7 +945,11 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
         }
     }
 
-    /// <summary>Sleeps for the adaptive interval (plus error backoff), then fetches again.</summary>
+    /// <summary>
+    /// Sleeps for the adaptive interval (plus error backoff), then fetches again. The interval
+    /// reads every window's 5-minute pace (CT-013): on a weekly row's pace, the week's average,
+    /// a weekly window near its limit would poll every 10 s whether it was filling or not.
+    /// </summary>
     private void ScheduleNextPoll()
     {
         if (ActiveAccountId is not { } id) return;
@@ -937,7 +957,7 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
         var state = State(id);
         var now = DateTimeOffset.UtcNow;
         var baseInterval = Usage is { } usage
-            ? Polling.AdaptivePollInterval(usage.TrackedWindows, key => Pace(key)?.ProjectedHours * 60, now)
+            ? Polling.AdaptivePollInterval(usage.TrackedWindows, key => RecentPace(state, key)?.ProjectedHours * 60, now)
             : 10;
         var interval = baseInterval + Polling.ErrorBackoff(state.ConsecutiveErrors);
         if (state.ConsecutiveErrors > 0)
@@ -1058,7 +1078,7 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
         var threshold = PaceAlertAlways ? double.MaxValue : PaceWarningMinutes;
         foreach (var (key, name, watched) in candidates)
         {
-            var pace = state.UtilizationHistory.TryGetValue(key, out var history) ? PaceMath.ComputePace(history) : null;
+            var pace = RecentPace(state, key);
             var minutes = pace?.ProjectedHours * 60;
             var step = PaceMath.AlertStep(watched, state.PaceWarned.Contains(key), minutes, threshold);
             if (step.Dismiss && state.PaceToastIds.Remove(key, out var showing)) ToastHost.Shared.Dismiss(showing);
@@ -1136,7 +1156,15 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
     private void AppendDataPoint(Guid id, UsageResponse response)
     {
         var state = State(id);
-        double? Rate(string key) => state.UtilizationHistory.TryGetValue(key, out var history) ? PaceMath.ComputePace(history)?.Rate : null;
+        // A point saves the pace its row shows (CT-013), from this response's windows: the
+        // account's usage takes the response only after this runs.
+        var now = DateTimeOffset.UtcNow;
+        var paces = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var tracked in response.TrackedWindows)
+        {
+            if (PaceMath.ShownPace(tracked, state.UtilizationHistory.GetValueOrDefault(tracked.Key), now) is { } pace) paces[tracked.Key] = pace.Rate;
+        }
+        double? Rate(string key) => paces.TryGetValue(key, out var rate) ? rate : null;
 
         var models = new Dictionary<string, double>(StringComparer.Ordinal);
         var modelPaces = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -1146,7 +1174,7 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
             if (Rate(tracked.Key) is { } rate) modelPaces[tracked.Key] = rate;
         }
         var point = new UsageDataPoint(
-            Charts.SampleTime(DateTimeOffset.UtcNow), response.FiveHour?.Utilization, response.SevenDay?.Utilization,
+            Charts.SampleTime(now), response.FiveHour?.Utilization, response.SevenDay?.Utilization,
             Rate("five_hour"), Rate("seven_day"),
             // An empty dictionary would cost bytes in every point of an account without model limits.
             models.Count == 0 ? null : models, modelPaces.Count == 0 ? null : modelPaces);
