@@ -43,9 +43,11 @@ Start-Process $exe
 - `--reset-once` treats the second poll as a reset of the 5-Hour window: about ten seconds
   after launch the log says "window reset detected: five_hour" and, with the default
   settings, a toast shows for three seconds.
-- `--pace-alert-always` counts any pace as worth a warning. With "Notify when approaching
-  limit" and its toast on, one pace toast appears once the usage number has moved (a pace
-  needs two different readings), and only one however long it runs.
+- `--pace-alert-always` counts any pace as worth a warning, whatever the minutes chosen and
+  however near the window's reset (without it a window that resets first never warns). With
+  "Notify when approaching limit" on (its toast is on unless it was switched off) one pace
+  toast appears once the usage number has moved (a pace needs two different readings), and
+  only one however long it runs.
 - `--challenge-once` treats the first fetch as challenged by Cloudflare, which a test cannot
   provoke for real. Expect in the log: "Cloudflare challenged a fetch from the light host
   page — switching to the full claude.ai page", then usage within seconds, and a browser
@@ -257,6 +259,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $skill\feed.ps1 -Kind stop
   its first lines say how to run it and what to expect.
 - `wake.ps1` tells the app alone that the PC woke up and that the clock changed, against a
   feed nobody serves: the check on waking must be made again a minute later.
+- `answer-feed.py` is a feed that answers as it is told, for the line a finished check
+  leaves beside "Check for Updates" (CT-014): a list with nothing newer, a 403, a page that
+  is not a list, an empty list. Its first lines say how to run it and what to expect. A
+  copy from a build folder will do: nothing is installed.
 - **Run `update-reset.py` when done.** A `lastNotifiedUpdateVersion` of 9.0.0 left in the
   user's settings would keep the real 9.0.0 from ever being announced or installed by
   itself. Run it with `autoUpdate` after its name if you switched that off for a test.

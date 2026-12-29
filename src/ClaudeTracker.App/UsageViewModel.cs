@@ -303,7 +303,7 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
 
     public bool PaceToastEnabled
     {
-        get => settings.GetBool(PrefKey.PaceToastEnabled) ?? false;
+        get => settings.GetBool(PrefKey.PaceToastEnabled) ?? true;
         set { settings.Set(PrefKey.PaceToastEnabled, value); Notify(); }
     }
 
@@ -989,7 +989,10 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
     /// <summary>Development aid (<c>--reset-once</c>): the next poll with numbers is treated as a reset of the 5-Hour window.</summary>
     public static bool SimulateResetOnce { get; set; }
 
-    /// <summary>Development aid (<c>--pace-alert-always</c>): any pace counts as inside the warning threshold.</summary>
+    /// <summary>
+    /// Development aid (<c>--pace-alert-always</c>): any pace counts as inside the warning
+    /// threshold, whatever the minutes chosen and however near the reset.
+    /// </summary>
     public static bool PaceAlertAlways { get; set; }
 
     private bool IsWatched(TrackedWindow window) => AlertSettings.IsWatched(window, Notify5Hour, Notify7Day, ShowModelWindows);
@@ -1049,8 +1052,9 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
 
     /// <summary>
     /// Raises a pace alert when a watched window is on course to fill before it resets. The
-    /// rule for one window — warn once per episode, clear with some slack, forget an unwatched
-    /// window — is <see cref="PaceMath.AlertStep"/>; this applies it to every window.
+    /// rule for one window (warn once per episode, clear with some slack, forget an unwatched
+    /// window) is <see cref="PaceMath.AlertStep"/>; this applies it to every window, with the
+    /// window's own time to its reset (CT-014).
     /// </summary>
     private void CheckPaceNotifications(Guid id, UsageResponse response)
     {
@@ -1065,22 +1069,27 @@ internal sealed class UsageViewModel(SettingsStore settings, AccountStore accoun
             return;
         }
 
-        var candidates = response.TrackedWindows.Select(w => (w.Key, Name: w.Title, Watched: IsWatched(w))).ToList();
+        var now = DateTimeOffset.UtcNow;
+        var candidates = response.TrackedWindows
+            .Select(w => (w.Key, Name: w.Title, Watched: IsWatched(w), MinutesToReset: (w.Window.ResetsAtDate - now)?.TotalMinutes))
+            .ToList();
         // A window that left the response (a model limit gone, or a built-in window the API
         // nulled out, as Team organisations' 5-Hour window is when idle) is cleared like an
         // unwatched one — or its warned flag would stay, and it would never warn again.
         var present = candidates.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var key in state.PaceToastIds.Keys.Union(state.PaceWarned).Where(key => !present.Contains(key)).Order(StringComparer.Ordinal).ToList())
         {
-            candidates.Add((key, key, false));
+            candidates.Add((key, key, false, null));
         }
 
-        var threshold = PaceAlertAlways ? double.MaxValue : PaceWarningMinutes;
-        foreach (var (key, name, watched) in candidates)
+        var warningMinutes = PaceAlertAlways ? double.MaxValue : PaceWarningMinutes;
+        foreach (var (key, name, watched, untilReset) in candidates)
         {
+            // The argument leaves out the reset as well as the minutes: it is there to raise an alert on demand.
+            var minutesToReset = PaceAlertAlways ? null : untilReset;
             var pace = RecentPace(state, key);
             var minutes = pace?.ProjectedHours * 60;
-            var step = PaceMath.AlertStep(watched, state.PaceWarned.Contains(key), minutes, threshold);
+            var step = PaceMath.AlertStep(watched, state.PaceWarned.Contains(key), minutes, minutesToReset, warningMinutes);
             if (step.Dismiss && state.PaceToastIds.Remove(key, out var showing)) ToastHost.Shared.Dismiss(showing);
             if (step.Fire && pace is { } current && minutes is { } left
                 && DispatchPaceAlert(name, Math.Max(1, (int)left), current.Rate) is { } toast)

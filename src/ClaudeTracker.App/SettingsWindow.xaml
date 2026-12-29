@@ -48,7 +48,11 @@
             <StackPanel x:Name="AccountList" Margin="0,12,0,0" />
             <TextBlock x:Name="ErrorText" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0" />
             <!-- Updates: a button to check, or what was found and what is being done about it. -->
-            <Button x:Name="CheckUpdatesButton" HorizontalAlignment="Left" Padding="12,5" FontSize="13" Margin="0,16,0,0" />
+            <DockPanel x:Name="CheckUpdatesRow" Margin="0,16,0,0" LastChildFill="True">
+                <Button x:Name="CheckUpdatesButton" DockPanel.Dock="Left" Padding="12,5" FontSize="13" />
+                <!-- What the last check found, and when (CT-014). After the button, as it is read. -->
+                <TextBlock x:Name="UpdateCheckCaption" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
             <DockPanel x:Name="UpdateFound" Margin="0,16,0,0" MinHeight="30">
                 <Button x:Name="UpdateAction" DockPanel.Dock="Right" Padding="12,5" FontSize="13" Margin="12,0,0,0" VerticalAlignment="Center" />
                 <local:SymbolText x:Name="UpdateSymbol" DockPanel.Dock="Left" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" />

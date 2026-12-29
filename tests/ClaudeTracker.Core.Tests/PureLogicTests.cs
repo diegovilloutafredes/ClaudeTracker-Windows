@@ -437,12 +437,16 @@ public class PureLogicTests
 
     // MARK: - Pace alert state machine
 
+    /// <summary>One poll of the rule, warning at 30 minutes: the minutes to full and to the reset.</summary>
+    private static PaceAlertStep PaceStep(bool warned, double? full, double? reset, bool watched = true) =>
+        PaceMath.AlertStep(watched, warned, projectedMinutes: full, minutesToReset: reset, warningMinutes: 30);
+
     [Fact]
     public void PaceAlertFiresOncePerConcerningEpisode()
     {
-        var first = PaceMath.AlertStep(watched: true, warned: false, projectedMinutes: 20, threshold: 30);
+        var first = PaceStep(warned: false, full: 20, reset: null);
         Assert.Equal(new PaceAlertStep(Fire: true, Dismiss: false, Warned: true), first);
-        var second = PaceMath.AlertStep(watched: true, warned: true, projectedMinutes: 15, threshold: 30);
+        var second = PaceStep(warned: true, full: 15, reset: null);
         Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: false, Warned: true), second);
     }
 
@@ -451,17 +455,14 @@ public class PureLogicTests
     {
         // 35 min clears the 30-min threshold but not 1.25× (37.5): re-arming here would
         // re-fire toast and sound every few polls as the regression jitters.
-        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: true),
-                     PaceMath.AlertStep(watched: true, warned: true, projectedMinutes: 35, threshold: 30));
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: true), PaceStep(warned: true, full: 35, reset: null));
     }
 
     [Fact]
     public void PaceAlertRearmsPastTheHysteresisBandOrWhenPaceVanishes()
     {
-        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: false),
-                     PaceMath.AlertStep(watched: true, warned: true, projectedMinutes: 40, threshold: 30));
-        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: false),
-                     PaceMath.AlertStep(watched: true, warned: true, projectedMinutes: null, threshold: 30));
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: false), PaceStep(warned: true, full: 40, reset: null));
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: false), PaceStep(warned: true, full: null, reset: null));
     }
 
     [Fact]
@@ -469,14 +470,48 @@ public class PureLogicTests
     {
         // Also how a window that left the response is cleared, so it can warn if it returns.
         Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: false),
-                     PaceMath.AlertStep(watched: false, warned: true, projectedMinutes: 10, threshold: 30));
+                     PaceStep(watched: false, warned: true, full: 10, reset: null));
     }
 
     [Fact]
     public void PaceAlertStaysQuietBelowTheThreshold()
     {
-        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: false, Warned: false),
-                     PaceMath.AlertStep(watched: true, warned: false, projectedMinutes: 35, threshold: 30));
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: false, Warned: false), PaceStep(warned: false, full: 35, reset: null));
+    }
+
+    [Fact]
+    public void PaceAlertFiresOnlyWhenTheWindowFillsBeforeItsReset()
+    {
+        Assert.True(PaceStep(warned: false, full: 22, reset: 28).Fire);
+        Assert.False(PaceStep(warned: false, full: 22, reset: 15).Fire);
+        // A fill that lands exactly on the reset is on track, as in PaceBand.
+        Assert.False(PaceStep(warned: false, full: 20, reset: 20).Fire);
+        // Without a reset time the chosen minutes alone decide.
+        Assert.True(PaceStep(warned: false, full: 22, reset: null).Fire);
+        // The reset has passed: nothing fires, and a toast still showing goes.
+        Assert.False(PaceStep(warned: false, full: 22, reset: -1).Fire);
+        Assert.True(PaceStep(warned: true, full: 22, reset: -1).Dismiss);
+    }
+
+    [Fact]
+    public void PaceAlertWarnsAgainAfterTheResetCameFirstForAWhile()
+    {
+        var first = PaceStep(warned: false, full: 18, reset: 20);
+        Assert.Equal(new PaceAlertStep(Fire: true, Dismiss: false, Warned: true), first);
+        // 18 minutes is past 1.25× the 14 to the reset (17.5), so it re-arms.
+        var eased = PaceStep(warned: first.Warned, full: 18, reset: 14);
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: false), eased);
+        Assert.Equal(new PaceAlertStep(Fire: true, Dismiss: false, Warned: true), PaceStep(warned: eased.Warned, full: 5, reset: 10));
+    }
+
+    [Fact]
+    public void PaceAlertStaysWarnedJustPastTheReset()
+    {
+        var first = PaceStep(warned: false, full: 18, reset: 20);
+        Assert.Equal(new PaceAlertStep(Fire: true, Dismiss: false, Warned: true), first);
+        var near = PaceStep(warned: first.Warned, full: 16, reset: 14);
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: true, Warned: true), near);
+        Assert.Equal(new PaceAlertStep(Fire: false, Dismiss: false, Warned: true), PaceStep(warned: near.Warned, full: 12, reset: 13));
     }
 
     // MARK: - PaceBand
@@ -1120,6 +1155,35 @@ public class PureLogicTests
         var midnight = T.Utc(2026, 7, 2, 0, 0);
         var text = TimeText.ResetTimeText(midnight.AddSeconds(-0.4), now, use24Hour: true, timeZone: TimeZoneInfo.Utc, culture: EnUs);
         Assert.Equal("Thu 00:00", NormalizedTime(text));
+    }
+
+    // MARK: - The update check's answer (CT-014)
+
+    /// <summary>
+    /// The line beside "Check for Updates" for a check that ended on Sat, Dec 26 at 14:13:40,
+    /// read later in December.
+    /// </summary>
+    private static string UpdateCheckLine(bool succeeded = true, int readOn = 26, bool use24Hour = true)
+    {
+        IReadOnlyList<DateTimeOffset> releaseDates = succeeded ? [DateTimeOffset.MinValue] : [];
+        var check = new UpdateCheck(releaseDates, endedAt: T.Utc(2026, 12, 26, 14, 13, 40), byHand: false);
+        var now = T.Utc(2026, 12, readOn, 23, 0);
+        return NormalizedTime(Updates.UpdateCheckText(check, now, use24Hour, timeZone: TimeZoneInfo.Utc, culture: EnUs));
+    }
+
+    [Fact]
+    public void UpdateCheckTextGivesTheMinuteInWhichTheCheckEnded()
+    {
+        // 14:13:40 is still 14:13: rounded to the nearest minute it would be ahead of the clock.
+        Assert.Equal("Up to date. Last checked: 14:13", UpdateCheckLine());
+        Assert.Equal("Up to date. Last checked: 2:13 PM", UpdateCheckLine(use24Hour: false));
+        Assert.Equal("Up to date. Last checked: Sat, Dec 26 at 14:13", UpdateCheckLine(readOn: 27));
+    }
+
+    [Fact]
+    public void UpdateCheckTextAfterAFailedCheckNeverSaysUpToDate()
+    {
+        Assert.Equal("Couldn't check. Last tried: 14:13", UpdateCheckLine(succeeded: false));
     }
 
     [Fact]

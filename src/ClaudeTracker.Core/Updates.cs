@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Org.BouncyCastle.Math.EC.Rfc8032;
@@ -21,6 +22,32 @@ public enum SetupVerdict
     SignatureInvalid,
     /// <summary>Genuine, but not newer than this copy: the release's file changed after it was found.</summary>
     NotNewer,
+}
+
+/// <summary>How an update check ended, for the line beside "Check for Updates" (CT-014).</summary>
+public sealed record UpdateCheck
+{
+    /// <summary>
+    /// False when the check brought no list of releases: no connection, no answer in time, a
+    /// status other than 200, or an answer with no release in it, such as an error page.
+    /// </summary>
+    public bool Succeeded { get; }
+
+    public DateTimeOffset EndedAt { get; }
+
+    /// <summary>True when the button started it: a screen reader is told that answer and no other.</summary>
+    public bool ByHand { get; }
+
+    /// <param name="releaseDates">
+    /// As <see cref="Updates.ParseGitHubReleases"/> read them, empty when no answer came: every
+    /// release has a date, so without one there was no release.
+    /// </param>
+    public UpdateCheck(IReadOnlyList<DateTimeOffset> releaseDates, DateTimeOffset endedAt, bool byHand)
+    {
+        Succeeded = releaseDates.Count > 0;
+        EndedAt = endedAt;
+        ByHand = byHand;
+    }
 }
 
 /// <summary>
@@ -73,6 +100,20 @@ public static partial class Updates
         return hours < 24
             ? L.F("Checks every ~%dh — on launch and wake", (int)hours)
             : L.F("Checks every ~%dd — on launch and wake", Math.Max(1, (int)Math.Round(hours / 24, MidpointRounding.AwayFromZero)));
+    }
+
+    /// <summary>
+    /// The line beside "Check for Updates" (CT-014): what the check found and the minute it
+    /// ended, with the date once that was another day.
+    /// </summary>
+    public static string UpdateCheckText(UpdateCheck check, DateTimeOffset now, bool use24Hour,
+                                         TimeZoneInfo? timeZone = null, CultureInfo? culture = null)
+    {
+        // Cut to the minute here: ResetTimeText rounds to the nearest, which can be ahead of the clock.
+        var ended = check.EndedAt.ToUniversalTime();
+        var minute = new DateTimeOffset(ended.Ticks - ended.Ticks % TimeSpan.TicksPerMinute, TimeSpan.Zero);
+        var time = TimeText.ResetTimeText(minute, now, use24Hour, includeDate: true, timeZone, culture);
+        return check.Succeeded ? L.F("Up to date. Last checked: %@", time) : L.F("Couldn't check. Last tried: %@", time);
     }
 
     /// <summary>

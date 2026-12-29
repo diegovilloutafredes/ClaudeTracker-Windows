@@ -1016,6 +1016,18 @@ public class ApiFixtureTests
     }
 
     [Fact]
+    public void AnAnswerWithNoReleaseInItIsAFailedCheck()
+    {
+        // Only a list with a release in it can say that the app is up to date (CT-014).
+        static bool Succeeded(string answer) =>
+            new UpdateCheck(Updates.ParseGitHubReleases(answer, "1.0.0").ReleaseDates, DateTimeOffset.UtcNow, byHand: false).Succeeded;
+        Assert.False(Succeeded("""{"message": "API rate limit exceeded"}"""));
+        Assert.False(Succeeded("<html><body>Error</body></html>"));
+        Assert.False(Succeeded("[]"));
+        Assert.True(Succeeded("""[{"tag_name": "v1.0.0", "published_at": "2026-05-01T00:00:00Z"}]"""));
+    }
+
+    [Fact]
     public void ParseReleasesHandlesUpdateWithoutZipAsset()
     {
         var json = """

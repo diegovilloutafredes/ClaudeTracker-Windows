@@ -54,6 +54,9 @@ internal sealed class UpdateService(SettingsStore settings)
 
     public bool IsChecking { get; private set; }
 
+    /// <summary>The last check that ended since the launch, whatever started it (CT-014).</summary>
+    public UpdateCheck? LastCheck { get; private set; }
+
     public UpdatePhase Phase { get; private set; }
 
     /// <summary>Why the last install failed, while <see cref="Phase"/> is <see cref="UpdatePhase.Failed"/>.</summary>
@@ -149,17 +152,20 @@ internal sealed class UpdateService(SettingsStore settings)
     /// <summary>
     /// Reads the last ten releases, offers a newer one, and sets the check interval from how
     /// often they come out. Safe to call at any time: a check already running is the check.
+    /// However it ends, the result is left in <see cref="LastCheck"/>;
+    /// <paramref name="byHand"/> says that the button in Settings asked for it.
     /// </summary>
-    public void CheckForUpdates()
+    public void CheckForUpdates(bool byHand = false)
     {
         if (IsChecking) return;
-        _ = CheckAsync();
+        _ = CheckAsync(byHand);
     }
 
     /// <summary>
     /// The check made on waking. Windows says the PC is back before the network is: a check
     /// that could not reach the list is made once more a minute later, instead of leaving the
-    /// release for the next one, hours away.
+    /// release for the next one, hours away. So is one whose answer had no release in it: a
+    /// sign-in page of the network just joined is an answer too.
     /// </summary>
     public void CheckAfterWake()
     {
@@ -174,12 +180,17 @@ internal sealed class UpdateService(SettingsStore settings)
         }
     }
 
-    /// <returns>True when the list of releases was read, whatever it held.</returns>
-    private async Task<bool> CheckAsync()
+    /// <returns>
+    /// True when a list of releases was read: what <see cref="UpdateCheck.Succeeded"/> then says
+    /// of <see cref="LastCheck"/>. An answer with no release in it is a failed check (CT-014).
+    /// </returns>
+    private async Task<bool> CheckAsync(bool byHand = false)
     {
         if (Phase == UpdatePhase.Failed) (Phase, FailureMessage) = (UpdatePhase.Idle, null);
         IsChecking = true;
         Raise();
+        // Still empty on every way out that brought no list of releases.
+        IReadOnlyList<DateTimeOffset> releaseDates = [];
         try
         {
             string json;
@@ -203,6 +214,8 @@ internal sealed class UpdateService(SettingsStore settings)
             }
 
             var (found, dates) = Updates.ParseGitHubReleases(json, currentVersion);
+            releaseDates = dates;
+            if (dates.Count == 0) AppLogger.Shared.Error("update check failed: no release in the answer");
             if (found is not null)
             {
                 var update = Installable(found);
@@ -225,10 +238,12 @@ internal sealed class UpdateService(SettingsStore settings)
                 AppLogger.Shared.Info($"update check interval adjusted to {(int)(computed / 3600)}h based on release cadence");
                 if (AutoUpdate) SchedulePeriodicCheck();
             }
-            return true;
+            return dates.Count > 0;
         }
         finally
         {
+            // Here, so that every way a check can end leaves its answer beside the button.
+            LastCheck = new UpdateCheck(releaseDates, DateTimeOffset.UtcNow, byHand);
             IsChecking = false;
             Raise();
         }

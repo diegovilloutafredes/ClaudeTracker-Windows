@@ -263,8 +263,20 @@ scripts/generate-appicon.ps1          ← redraws the icon; not a build step
   know what is happening now. The 5-minute history is still recorded for every window.
 - **Alerts are for the active account only, and a pace alert warns once per episode.** The
   rule for one window is `PaceMath.AlertStep`; `CheckPaceNotifications` applies it to
-  every window and keeps the toast ids so a warning can be taken down when its reason is
-  gone (the pace eased, the window reset, alerts switched off, another account active).
+  every window, with the window's own time to its reset, and keeps the toast ids so a
+  warning can be taken down when its reason is gone (the pace eased, the reset would come
+  first, the window reset, alerts switched off, another account active). A window warns
+  only when it would fill before it resets (CT-014): the limit is the shorter of the chosen
+  minutes and the time left to the reset, and the 1.25 that re-arms it applies to that same
+  limit. The pace toast is on until its switch is changed (`PaceToastEnabled`).
+- **A finished update check leaves its answer beside the button** (CT-014).
+  `UpdateService.LastCheck` is set where `CheckAsync` ends, whatever ended it, so no way out
+  can leave the row silent; `Updates.UpdateCheckText` writes the line, and Settings shows it
+  while no update is on offer. A check failed when it brought no release: no connection, no
+  answer in ten seconds, a status other than 200, or an answer with no release in it.
+  After any of these `CheckAfterWake` tries once more. Only the button's own check
+  (`byHand`) is said to a screen reader, once (`SettingsWindow.AnnounceCheck`): Settings is
+  refreshed at every poll, and a check the app made by itself is nobody's question.
 - **The popover hides when it loses the focus — and by itself if it never had it**
   (`HideIfNeverFocused`, 8 s, unless the pointer is on it). Windows does not always let a
   window take the focus, and one that never had it never gets `Deactivated`. A process
@@ -320,7 +332,7 @@ what a user gets; `.claude/skills/run-app` says what to expect from each.
 | `--taskbar-edge <edge>` | Places the popover and the toasts as if the taskbar were on that edge (`top`, `left`, `right`, `bottom`), without moving it |
 | `--page-heap` | Logs what the hidden page holds in memory, once a minute |
 | `--reset-once` | Treats the second poll as a reset of the 5-Hour window, through the real detection path |
-| `--pace-alert-always` | Counts any pace as inside the warning threshold, so a pace alert fires as soon as there is a pace |
+| `--pace-alert-always` | Counts any pace as inside the warning threshold, whatever the minutes chosen and however near the window's reset, so a pace alert fires as soon as there is a pace |
 
 ## How this code relates to the Mac app
 

@@ -336,15 +336,19 @@ public static class PaceMath
     }
 
     /// <summary>
-    /// The pace-alert state machine for one window. It warns at most once per concerning episode
-    /// (projected to fill within <paramref name="threshold"/> minutes). Once the projection
-    /// clears the threshold the toast goes, but the window re-arms only past 1.25× the threshold,
-    /// or when the projection disappears: the regression jitters, and re-arming at the exact
-    /// boundary would re-fire every few polls. An unwatched window is cleared outright.
+    /// The pace-alert state machine for one window. It warns at most once per concerning
+    /// episode: projected to fill within the threshold, the shorter of
+    /// <paramref name="warningMinutes"/> and the time left to the reset (CT-014), so a window
+    /// that resets first never warns. Without a reset time (<paramref name="minutesToReset"/>
+    /// null) the chosen minutes alone decide. Once the projection clears the threshold the toast
+    /// goes, but the window re-arms only past 1.25× the threshold, or when the projection
+    /// disappears: the regression jitters, and re-arming at the exact boundary would re-fire
+    /// every few polls. An unwatched window is cleared outright.
     /// </summary>
-    public static PaceAlertStep AlertStep(bool watched, bool warned, double? projectedMinutes, double threshold)
+    public static PaceAlertStep AlertStep(bool watched, bool warned, double? projectedMinutes, double? minutesToReset, double warningMinutes)
     {
         if (!watched) return new PaceAlertStep(Fire: false, Dismiss: true, Warned: false);
+        var threshold = Math.Min(warningMinutes, minutesToReset ?? double.PositiveInfinity);
         if (projectedMinutes is { } minutes && minutes < threshold)
         {
             return new PaceAlertStep(Fire: !warned, Dismiss: false, Warned: true);

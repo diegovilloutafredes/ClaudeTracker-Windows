@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -32,6 +33,8 @@ public partial class SettingsWindow : Window
     /// write the same values straight back.
     /// </summary>
     private bool refreshing;
+    /// <summary>The update check whose answer was last put beside the button: one the button asked for is said once.</summary>
+    private UpdateCheck? toldCheck;
     private bool isDark;
     /// <summary>What the account list was last built from; it is rebuilt only when this changes.</summary>
     private string shownAccounts = "";
@@ -120,7 +123,9 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(TimeFormatPicker, TimeFormatLabel.Text);
 
         AddAccountButton.Click += (_, _) => viewModel.OpenLoginForNewAccount();
-        CheckUpdatesButton.Click += (_, _) => viewModel.Updater.CheckForUpdates();
+        CheckUpdatesButton.Click += (_, _) => viewModel.Updater.CheckForUpdates(byHand: true);
+        // A check that ended before this window opened is not news to a screen reader.
+        toldCheck = viewModel.Updater.LastCheck;
         UpdateAction.Click += (_, _) => viewModel.Updater.Act();
         BindSwitch(LaunchAtLoginSwitch, on => viewModel.LaunchAtLogin = on);
         BindSwitch(AutoUpdateSwitch, on => viewModel.Updater.AutoUpdate = on);
@@ -255,7 +260,7 @@ public partial class SettingsWindow : Window
             {
                 text.Foreground = Primary;
             }
-            foreach (var text in new[] { OpenLogsCaption, Disclaimer, PopupSizeValue, ResetDurationValue, ResetTestCaption,
+            foreach (var text in new[] { UpdateCheckCaption, OpenLogsCaption, Disclaimer, PopupSizeValue, ResetDurationValue, ResetTestCaption,
                                          WarningValue, PaceDurationValue, PaceTestCaption, PaceCaption, AutoUpdateCaption })
             {
                 text.Foreground = Secondary;
@@ -309,15 +314,26 @@ public partial class SettingsWindow : Window
         AutoUpdateCaption.Text = updater.CheckIntervalLabel;
         AutoUpdateCaption.Visibility = updater.AutoUpdate ? Visibility.Visible : Visibility.Collapsed;
 
+        var check = updater.LastCheck;
         if (updater.AvailableUpdate is not { } update)
         {
             UpdateFound.Visibility = Visibility.Collapsed;
-            CheckUpdatesButton.Visibility = Visibility.Visible;
+            CheckUpdatesRow.Visibility = Visibility.Visible;
             CheckUpdatesButton.Content = updater.IsChecking ? L.T("Checking…") : L.T("Check for Updates");
             CheckUpdatesButton.IsEnabled = !updater.IsChecking;
+            // What the last check found (CT-014). While another runs, the line stays as it was.
+            var line = check is null
+                ? ""
+                : Updates.UpdateCheckText(check, DateTimeOffset.UtcNow, viewModel.Use24HourTime, culture: TimeText.DisplayCulture());
+            UpdateCheckCaption.Text = line;
+            UpdateCheckCaption.Visibility = check is null ? Visibility.Collapsed : Visibility.Visible;
+            // This runs at every poll: a check is told once, and only the one the button asked for.
+            if (!ReferenceEquals(check, toldCheck) && check is { ByHand: true }) AnnounceCheck(line);
+            toldCheck = check;
             return;
         }
-        CheckUpdatesButton.Visibility = Visibility.Collapsed;
+        toldCheck = check;
+        CheckUpdatesRow.Visibility = Visibility.Collapsed;
         UpdateFound.Visibility = Visibility.Visible;
         var failed = updater.Phase == UpdatePhase.Failed;
         UpdateSymbol.Text = failed ? "\uE7BA" : "\uE896"; // a warning triangle, an arrow into a tray
@@ -328,6 +344,17 @@ public partial class SettingsWindow : Window
         UpdateText.FontSize = failed ? 12 : 13;
         UpdateAction.Content = updater.ActionLabel;
         UpdateAction.Visibility = updater.ActionLabel is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// Has screen readers say the answer to a press of "Check for Updates": it appears beside
+    /// the button the reader is on, where nothing would read it.
+    /// </summary>
+    private void AnnounceCheck(string line)
+    {
+        var peer = UIElementAutomationPeer.FromElement(CheckUpdatesButton) ?? UIElementAutomationPeer.CreatePeerForElement(CheckUpdatesButton);
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent,
+                                     line, "ClaudeTracker.UpdateCheck");
     }
 
     private void RefreshAlerts()
