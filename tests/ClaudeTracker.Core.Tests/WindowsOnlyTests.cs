@@ -519,15 +519,24 @@ public class WindowsOnlyTests
     [Fact]
     public void TheFiguresAreTheLatestTheHighestAndTheAverage()
     {
-        Assert.Null(ChartLayout.Stats([]));
-        Assert.Equal((30, 50, 33), ChartLayout.Stats(Readings((0, 20), (1, 50), (2, 30))));
-        // The average is the whole number that is shown, and a half goes up as on the Mac:
+        Assert.Null(ChartLayout.Stats([], rates: false));
+        Assert.Equal((30, 50, 33), ChartLayout.Stats(Readings((0, 20), (1, 50), (2, 30)), rates: false));
+        // A percentage's average is the whole number shown, and a half goes up as on the Mac:
         // .NET's own rounding takes 12.5 to 12, the even one.
-        Assert.Equal((13, 13, 13), ChartLayout.Stats(Readings((0, 12), (1, 13))));
+        Assert.Equal((13, 13, 13), ChartLayout.Stats(Readings((0, 12), (1, 13)), rates: false));
         // A pace chart leaves a fifth of headroom, and never collapses to nothing.
         Assert.Equal(60, ChartLayout.PaceScaleTop(Readings((0, 20), (1, 50), (2, 30))));
         Assert.Equal(1, ChartLayout.PaceScaleTop(Readings((0, 0.2))));
         Assert.Equal(1, ChartLayout.PaceScaleTop([]));
+    }
+
+    [Fact]
+    public void TheAverageOfRatesKeepsItsDecimals()
+    {
+        // A weekly pace: rounded to a whole number first, this read "1.0%/hr", above its peak.
+        var stats = ChartLayout.Stats(Readings((0, 0.5), (1, 0.6), (2, 0.7)), rates: true)!.Value;
+        Assert.Equal("0.6%/hr", PaceRateUnit.PerHour.Format(stats.Average));
+        Assert.Equal("0.010%/min", PaceRateUnit.PerMinute.Format(stats.Average));
     }
 
     [Fact]

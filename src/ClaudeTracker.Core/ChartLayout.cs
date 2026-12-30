@@ -23,10 +23,13 @@ public static class ChartLayout
     }
 
     /// <summary>
-    /// The figures above a chart: the latest value, the highest, and the average, which is
-    /// rounded here as it is shown — a half goes up, as on the Mac. Null without samples.
+    /// The figures above a chart: the latest value, the highest, and the average. Null without
+    /// samples. A percentage's average is rounded here, since it is shown whole: a half goes
+    /// up, as on the Mac.
     /// </summary>
-    public static (double Now, double Peak, double Average)? Stats(IReadOnlyList<(DateTimeOffset Time, double Value)> pairs)
+    /// <param name="rates">The samples are rates: their average is not rounded, since the unit
+    /// picks the decimals and a weekly pace is mostly under 1 %/hr (CT-017).</param>
+    public static (double Now, double Peak, double Average)? Stats(IReadOnlyList<(DateTimeOffset Time, double Value)> pairs, bool rates)
     {
         if (pairs.Count == 0) return null;
         double peak = double.NegativeInfinity, sum = 0;
@@ -35,7 +38,8 @@ public static class ChartLayout
             peak = Math.Max(peak, value);
             sum += value;
         }
-        return (pairs[^1].Value, peak, Math.Round(sum / pairs.Count, MidpointRounding.AwayFromZero));
+        var average = sum / pairs.Count;
+        return (pairs[^1].Value, peak, rates ? average : Math.Round(average, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>

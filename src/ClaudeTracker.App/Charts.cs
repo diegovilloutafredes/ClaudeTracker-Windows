@@ -466,14 +466,14 @@ internal sealed class ChartsTab
             var color = Palette.From(Urgency.Color(Math.Min((pairs.Count > 0 ? pairs[^1].Value : 0) / 100, 1)));
             parts.Add(TimeChart(key + "/utilization", L.T("Utilization"), pairs, lower, now, top: 100, ticks: [0, 50, 100], color,
                                 value => ((int)value).ToString(CultureInfo.InvariantCulture) + "%",
-                                value => ((int)value).ToString(CultureInfo.InvariantCulture) + "%", palette));
+                                value => ((int)value).ToString(CultureInfo.InvariantCulture) + "%", rates: false, palette));
         }
         if (viewModel.ChartShowPace)
         {
             var pairs = ChartLayout.Pairs(history, point => point.PaceRate(key), lower);
             var top = ChartLayout.PaceScaleTop(pairs);
             parts.Add(TimeChart(key + "/pace", L.T("Pace"), pairs, lower, now, top, ticks: [0, top / 2, top], paceColor,
-                                value => unit.Format(value), value => unit.AxisLabel(value), palette));
+                                value => unit.Format(value), value => unit.AxisLabel(value), rates: true, palette));
         }
         if (viewModel.ChartShowForecast && live is { ResetsAtDate: { } reset })
         {
@@ -530,7 +530,7 @@ internal sealed class ChartsTab
     /// and for the pointer, and at most two per time bucket are drawn.
     /// </summary>
     private UIElement TimeChart(string name, string label, List<(DateTimeOffset Time, double Value)> pairs, DateTimeOffset lower, DateTimeOffset upper,
-                                double top, double[] ticks, Color color, Func<double, string> format, Func<double, string> axis, Palette palette)
+                                double top, double[] ticks, Color color, Func<double, string> format, Func<double, string> axis, bool rates, Palette palette)
     {
         var panel = views.Keep<StackPanel>(name);
         var (heading, figures) = Heading(name, label, palette);
@@ -544,7 +544,7 @@ internal sealed class ChartsTab
         var span = (upper - lower).TotalSeconds;
         var use24Hour = viewModel.Use24HourTime;
         var dates = TimeText.DisplayCulture();
-        var stats = ChartLayout.Stats(pairs)!.Value;
+        var stats = ChartLayout.Stats(pairs, rates)!.Value;
         var chart = views.Keep<MiniChart>(name + "/chart");
         chart.Show(new Plot(lower, upper, top,
                             [new ChartLine(Charts.Downsample(pairs, Charts.Buckets, lower, upper), color, 1.5, Fill: Palette.With(color, 0.15))],
