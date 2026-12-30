@@ -7,34 +7,44 @@ It is the Windows port of [ClaudeTracker for macOS](https://github.com/diegovill
 ![.NET](https://img.shields.io/badge/.NET-10-purple)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> **Not released yet.** The app is built and runs — tray icon, popover with usage rows and
-> charts, sign-in, several accounts, alerts, settings, a setup with updates — and its first
-> release has not been published. Until it is, build it from source (below).
-
 ## What it does
 
 The same things the macOS app does, shown the Windows way:
 
-- 5-Hour and 7-Day usage with reset countdowns, plus per-model weekly limits
-- The current percentage drawn into the tray icon, coloured from green to red
-- Pace: how fast a window is filling and whether it will last until its reset
-- Charts of the last 30 days, alerts, several accounts, English and Spanish
+- 5-Hour and 7-Day usage with reset countdowns, plus per-model weekly limits and how much
+  of the weekly limit each may use
+- A percentage drawn into the tray icon, coloured from green to red: the 5-Hour window's,
+  the 7-Day window's, or whichever is highest
+- Pace: how fast a window is filling and whether it will last until its reset; on the
+  weekly windows, from the week's average so far
+- Alerts, as a toast and a sound: a window has reset, or is on course to fill before it does
+- Charts of up to 30 days: utilization, pace and forecast for each window
+- Several accounts, each with its own sign-in and history
+- The day your plan renews or ends
+- English and Spanish
 
 No API key: you sign in to claude.ai once in a window the app opens, and it reads your
 usage with that session.
 
 ## Install
 
-Once there is a release, one line in PowerShell installs it for your user, with no
-administrator prompt:
+One line in PowerShell installs it for your user, with no administrator prompt:
 
 ```powershell
 irm https://raw.githubusercontent.com/diegovilloutafredes/ClaudeTracker-Windows/main/scripts/install.ps1 | iex
 ```
 
-Or download `ClaudeTracker-Setup.exe` from the latest release and run it. The setup is not
-code-signed, so Windows shows "Windows protected your PC" for a copy saved by a browser:
-choose **More info**, then **Run anyway**. The one line above is not stopped.
+Or download `ClaudeTracker-Setup.exe` from the
+[latest release](https://github.com/diegovilloutafredes/ClaudeTracker-Windows/releases/latest)
+and run it. The setup is not code-signed, so Windows shows "Windows protected your PC" for a
+copy saved by a browser: choose **More info**, then **Run anyway**. The one line above is
+not stopped.
+
+It needs 64-bit Windows 11 and nothing else: .NET is inside the setup. The setup also accepts
+64-bit Windows 10 from version 1809 on, where the app has not been tried.
+
+Windows 11 puts a new tray icon in the overflow menu (the `^` beside the clock); drag it
+out to keep the percentage in view. Opening the app again shows the popover either way.
 
 The app starts when you sign in to Windows and keeps itself up to date; both can be
 switched off in its Settings. Uninstalling it from Windows' Settings keeps your accounts
@@ -51,9 +61,6 @@ dotnet test
 dotnet run --project src/ClaudeTracker.App    # the popover opens beside the tray
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # the setup, in artifacts\ (needs Inno Setup 6)
 ```
-
-Windows 11 puts a new tray icon in the overflow menu (the `^` beside the clock); drag it
-out to keep the percentage in view. Opening the app again shows the popover either way.
 
 ## How it relates to the macOS app
 

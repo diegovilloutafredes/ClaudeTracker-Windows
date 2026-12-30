@@ -413,6 +413,8 @@ git tag v1.2.0 && git push origin main v1.2.0
 scripts/publish-release.sh 1.2.0      # waits for the workflow, signs the setup, uploads its .sig, publishes
 ```
 
+- Publishing is not the last step: `README.md`, this file and the workspace's records are then
+  brought up to what was released (the workspace's `CLAUDE.md`, "After a release").
 - This repo releases on its own, with its own version: the `<Version>` line in
   `Directory.Build.props`, tagged `v<Version>`. The workflow refuses a tag that is not that
   version.
